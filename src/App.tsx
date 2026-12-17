@@ -5,12 +5,21 @@ import { AppHeader } from '@/components/layout/AppHeader'
 import { StartRecording } from '@/features/meetings/components/StartRecording'
 import { AllRecordings } from '@/features/meetings/components/AllRecordings'
 import { RecordingSession } from '@/features/meetings/components/RecordingSession'
+import { MeetingDetail } from '@/features/meetings/components/MeetingDetail'
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<AppTab>('start')
   const [recordingTitle, setRecordingTitle] = useState('')
   const [showRecording, setShowRecording] = useState(false)
+  // Step 7: which saved meeting is open (null = show the list)
+  const [openMeetingId, setOpenMeetingId] = useState<string | null>(null)
+
+  // Clicking a sidebar item always leaves the detail page
+  const handleNavigate = (tab: AppTab) => {
+    setOpenMeetingId(null)
+    setActiveTab(tab)
+  }
 
   const handleStartRecording = (title: string) => {
     setRecordingTitle(title)
@@ -28,7 +37,7 @@ export default function App() {
         <AppSidebar
           open={sidebarOpen}
           activeTab={activeTab}
-          onNavigate={setActiveTab}
+          onNavigate={handleNavigate}
           onClose={() => setSidebarOpen(false)}
         />
       )}
@@ -46,8 +55,13 @@ export default function App() {
             />
           ) : activeTab === 'start' ? (
             <StartRecording onStartRecording={handleStartRecording} />
+          ) : openMeetingId ? (
+            <MeetingDetail
+              meetingId={openMeetingId}
+              onBack={() => setOpenMeetingId(null)}
+            />
           ) : (
-            <AllRecordings />
+            <AllRecordings onOpenMeeting={setOpenMeetingId} />
           )}
         </main>
       </div>

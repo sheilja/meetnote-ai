@@ -10,17 +10,23 @@ import {
   Download,
   ArrowLeft,
   AudioLines,
+  LoaderCircle,
+  CircleCheck,
+  RotateCcw,
 } from 'lucide-react'
 import { useDeepgramLive } from '@/features/transcription/hooks/useDeepgramLive'
 import { LiveTranscript } from '@/features/transcription/components/LiveTranscript'
+import { getAudioExtension } from '../lib/audio'
+import { useQueryClient } from '@tanstack/react-query'
+import { saveMeeting } from '../api/saveMeeting'
+import { meetingsQueryKey } from '../hooks/useMeetings'
+import { updateSpeakerName } from '../api/updateSpeakerName'
 
-// 'audio/webm;codecs=opus' → 'webm', 'audio/mp4' → 'm4a' (Safari), 'audio/ogg' → 'ogg'
-// .m4a (not .mp4) is the usual extension for audio-only MP4 files.
-function getAudioExtension(mimeType: string) {
-  if (mimeType.startsWith('audio/mp4')) return 'm4a'
-  if (mimeType.startsWith('audio/ogg')) return 'ogg'
-  return 'webm'
-}
+// PHASE 3: where the save is up to (drives the status message in the UI)
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+
+// After Stop, wait at most this long for Deepgram's last lines before saving
+const TRANSCRIPT_WAIT_MS = 5000
 
 interface RecordingSessionProps {
   title: string
@@ -54,11 +60,90 @@ export function RecordingSession({
   // database and Phase 4 will give real names to the AI summary.
   const [speakerNames, setSpeakerNames] = useState<Record<number, string>>({})
 
+  // ── PHASE 3: saving ───────────────────────────────────────
+  // The finished audio file (set in recorder.onstop). State, not a ref:
+  // the save effect below must RE-RUN when it appears.
+  const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null)
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [saveError, setSaveError] = useState('')
+  // Set once saved → later speaker renames go straight to the database
+  const [savedMeetingId, setSavedMeetingId] = useState<string | null>(null)
+  // Safety net: true if Deepgram didn't finish within TRANSCRIPT_WAIT_MS
+  const [transcriptWaitOver, setTranscriptWaitOver] = useState(false)
+
+  // STEP 6: access to the TanStack Query cache (to refresh All Recordings)
+  const queryClient = useQueryClient()
+
   // STEP 2: called by LiveTranscript → SpeakerChip when the user saves a name
   const renameSpeaker = (speaker: number, name: string) => {
     // Functional update + new object: keep other names, replace just this one
     setSpeakerNames((previous) => ({ ...previous, [speaker]: name }))
+
+    // PHASE 3: already saved? Update the database too.
+    // "Optimistic": the screen updates instantly, the request runs after.
+    if (savedMeetingId) {
+      updateSpeakerName(savedMeetingId, speaker, name).catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Renaming failed.')
+      })
+    }
   }
+
+  // PHASE 3: save the recording (also used by the Retry button)
+  const saveRecording = async () => {
+    if (!recordedBlob) return
+
+    setSaveStatus('saving')
+    setSaveError('')
+
+    try {
+      const meetingId = await saveMeeting({
+        title,
+        durationSeconds: elapsed,
+        audio: recordedBlob,
+        segments: transcription.segments, // FINAL lines only (drafts are cleared)
+        speakerNames,
+      })
+
+      setSavedMeetingId(meetingId)
+      setSaveStatus('saved')
+
+      // STEP 6: "the meetings list in the cache is outdated" → All Recordings
+      // refetches, so the new meeting appears without a page refresh.
+      void queryClient.invalidateQueries({ queryKey: meetingsQueryKey })
+    } catch (err) {
+      setSaveStatus('error')
+      setSaveError(err instanceof Error ? err.message : 'Saving failed.')
+    }
+  }
+
+  // PHASE 3: is Deepgram done sending text? (not live, not still connecting)
+  const isTranscriptDone =
+    transcription.status !== 'live' && transcription.status !== 'connecting'
+
+  // PHASE 3: start the 5-second safety timer once the audio is ready
+  useEffect(() => {
+    if (!recordedBlob) return
+
+    const timer = window.setTimeout(
+      () => setTranscriptWaitOver(true),
+      TRANSCRIPT_WAIT_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [recordedBlob])
+
+  // PHASE 3: AUTO-SAVE — runs when all three are true:
+  //   audio is ready  +  not saved yet  +  transcript finished (or waited 5s)
+  useEffect(() => {
+    if (
+      recordedBlob &&
+      saveStatus === 'idle' &&
+      (isTranscriptDone || transcriptWaitOver)
+    ) {
+      void saveRecording() // `void` = we don't await here; errors are handled inside
+    }
+    // saveRecording is intentionally not a dependency: we only want to
+    // re-check when one of these three conditions changes.
+  }, [recordedBlob, saveStatus, isTranscriptDone, transcriptWaitOver])
 
   useEffect(() => {
     if (!isRecording || isPaused) return
@@ -154,6 +239,7 @@ export function RecordingSession({
         if (blob.size > 0) {
           const url = URL.createObjectURL(blob)
           setRecordedUrl(url)
+          setRecordedBlob(blob) // PHASE 3: triggers the auto-save effect
         }
       }
 
@@ -241,7 +327,8 @@ export function RecordingSession({
     <div className="mx-auto max-w-3xl">
       <button
         onClick={onBack}
-        disabled={isRecording}
+        // PHASE 3: don't leave mid-save (the upload would be cut short)
+        disabled={isRecording || saveStatus === 'saving'}
         className="mb-6 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900 disabled:opacity-40"
       >
         <ArrowLeft size={16} />
@@ -431,10 +518,48 @@ export function RecordingSession({
               Recording preview
             </h2>
             <audio controls src={recordedUrl} className="w-full" />
-            <p className="mt-2 text-xs text-slate-500">
-              This recording is currently available in this browser session.
-              Download it to keep a copy.
-            </p>
+
+            {/* PHASE 3: save status. role="status" → screen readers announce changes */}
+            <div role="status" className="mt-3 text-sm">
+              {saveStatus === 'idle' && (
+                <p className="inline-flex items-center gap-2 text-slate-500">
+                  <LoaderCircle size={15} className="animate-spin" aria-hidden />
+                  Finishing transcript…
+                </p>
+              )}
+
+              {saveStatus === 'saving' && (
+                <p className="inline-flex items-center gap-2 text-slate-500">
+                  <LoaderCircle size={15} className="animate-spin" aria-hidden />
+                  Saving to All Recordings…
+                </p>
+              )}
+
+              {saveStatus === 'saved' && (
+                <p className="inline-flex items-center gap-2 text-emerald-700">
+                  <CircleCheck size={15} aria-hidden />
+                  Saved to All Recordings
+                </p>
+              )}
+
+              {saveStatus === 'error' && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">
+                  <p>{saveError}</p>
+                  <p className="mt-1 text-xs">
+                    Your recording is still here. Try again, or download it to
+                    keep a copy.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void saveRecording()}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+                  >
+                    <RotateCcw size={13} aria-hidden />
+                    Retry
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
