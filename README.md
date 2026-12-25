@@ -1,32 +1,38 @@
-# React + TypeScript + Vite
+# MeetNote AI
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A full-stack AI meeting assistant. Record a conversation in the browser, watch
+the transcript appear live, and turn it into structured notes in one click.
 
-Currently, two official plugins are available:
+<!-- Add your links, then move these two lines out of this comment:
+**[Live demo](YOUR_LINK)**
+![MeetNote AI screenshot](YOUR_SCREENSHOT)
+-->
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
 
-## React Compiler
+- **Live transcription** with automatic speaker detection
+- **AI notes:** summary, key points, decisions, and action items with owners
+- **Synced playback:** the transcript follows the audio, and clicking a line jumps to it
+- **Editable speaker names** that update instantly
+- **Private recordings:** users can access only their own meetings
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Engineering highlights
 
-## Expanding the Oxlint configuration
+- **Secure API access:** secret keys stay on the server, and the browser gets a
+  Deepgram token that expires in 30 seconds
+- **Database-level security:** Postgres row-level security on meetings and
+  transcripts, with signed URLs for audio
+- **Reliable AI output:** Gemini responses are validated against a Zod schema,
+  and the prompt tells the model not to invent people, decisions or tasks
+- **Responsive UI:** optimistic updates with TanStack Query, plus loading, error
+  and empty states
+- **Browser media fix:** works around missing duration data in `MediaRecorder`
+  files so the audio progress bar works correctly
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Tech stack
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+| Area | Tools |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, TanStack Query, Zustand |
+| Backend | Vercel Functions, Supabase (Postgres, Auth, Storage) |
+| AI | Deepgram, Google Gemini, Vercel AI SDK, Zod |

@@ -1,6 +1,8 @@
 import { google } from '@ai-sdk/google'
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
+import { enforceDailyLimit } from './_lib/enforceDailyLimit'
+import { requireUser } from './_lib/requireUser'
 import { meetingNotesSchema } from '../src/features/meetings/lib/meetingNotesSchema'
 
 const MODEL = 'gemini-3.5-flash-lite'
@@ -16,6 +18,9 @@ If something is unclear, leave it out.
 Use the speaker names exactly as they appear in the transcript.`
 
 export async function POST(request: Request) {
+    const denied = await requireUser(request)
+    if (denied) return denied
+
     if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
         return Response.json(
             { error: 'GOOGLE_GENERATIVE_AI_API_KEY is not set' },
@@ -30,6 +35,10 @@ export async function POST(request: Request) {
             { status: 400 },
         )
     }
+
+    // After validation, so a bad request doesn't use up the allowance
+    const overLimit = await enforceDailyLimit(request, 'notes')
+    if (overLimit) return overLimit
 
     try {
         const { output } = await generateText({

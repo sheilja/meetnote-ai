@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { getAuthHeader } from '@/lib/supabase'
 import { groupWordsIntoSegments } from '../lib/groupWordsIntoSegments'
 import type {
   DeepgramResultsMessage,
@@ -59,14 +60,19 @@ export function useDeepgramLive() {
 
     // STEP 2: get a short-lived token from OUR server (the "ticket")
     let access_token: string
+    let limitReached = false
 
     try {
       // fetch() THROWS only when the request can't be made at all
       // (offline, DNS failure, server not running, CORS...).
-      const response = await fetch('/api/deepgram-token', { method: 'POST' })
+      const response = await fetch('/api/deepgram-token', {
+        method: 'POST',
+        headers: await getAuthHeader(), // proves to our server who is asking
+      })
 
       // fetch() does NOT throw on 404 / 500 → check it ourselves
       if (!response.ok) {
+        limitReached = response.status === 429 // our server's daily limit
         throw new Error('Could not get a transcription token.')
       }
 
@@ -77,7 +83,9 @@ export function useDeepgramLive() {
       const message =
         err instanceof TypeError // fetch's network failures are TypeErrors
           ? 'No internet connection. Live transcription is unavailable.'
-          : 'Could not get a transcription token.'
+          : limitReached
+            ? 'You have reached the daily live transcription limit.'
+            : 'Could not get a transcription token.'
 
       setStatus('error') // fixes: status stuck on 'connecting' when offline
       setError(message) // STEP 9: for the UI

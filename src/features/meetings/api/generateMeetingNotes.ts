@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { supabase } from '@/lib/supabase'
+import { getAuthHeader, supabase } from '@/lib/supabase'
 import { getSpeakerName } from '@/features/transcription/lib/speakers'
 import type { TranscriptSegment } from '@/features/transcription/types'
 import { meetingNotesSchema } from '../lib/meetingNotesSchema'
@@ -46,7 +46,7 @@ export async function generateMeetingNotes({
   // 1. Ask our server (which asks Gemini)
   const response = await fetch('/api/meeting-notes', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
     body: JSON.stringify({ transcript }),
   })
   const body: unknown = await response.json().catch(() => null)

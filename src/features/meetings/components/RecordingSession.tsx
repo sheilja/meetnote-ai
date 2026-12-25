@@ -204,8 +204,10 @@ export function RecordingSession({
       // the recording is the important part.
       try {
         await transcription.connect()
-      } catch {
-        setError('Live transcription is unavailable. Recording audio only.')
+      } catch (err) {
+        const reason =
+          err instanceof Error ? err.message : 'Live transcription is unavailable.'
+        setError(`${reason} Recording audio only.`)
       }
 
       const mimeType = [

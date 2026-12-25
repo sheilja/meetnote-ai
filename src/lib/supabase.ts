@@ -57,3 +57,18 @@ export function ensureSession(): Promise<string> {
 
   return sessionPromise
 }
+
+/**
+ * The header our own /api routes need, so the server can check who is calling.
+ * getSession() refreshes the token first if it has expired.
+ */
+export async function getAuthHeader(): Promise<{ Authorization: string }> {
+  await ensureSession()
+  const { data, error } = await supabase.auth.getSession()
+
+  if (error || !data.session) {
+    throw error ?? new Error('You are not signed in.')
+  }
+
+  return { Authorization: `Bearer ${data.session.access_token}` }
+}

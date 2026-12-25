@@ -1,5 +1,11 @@
+import { enforceDailyLimit } from './_lib/enforceDailyLimit'
+import { requireUser } from './_lib/requireUser'
+
 // Runs on the server only. Exchanges the secret API key for a 30-second token.
-export async function POST() {
+export async function POST(request: Request) {
+  const denied = await requireUser(request)
+  if (denied) return denied
+
   const apiKey = process.env.DEEPGRAM_API_KEY
 
   if (!apiKey) {
@@ -8,6 +14,9 @@ export async function POST() {
       { status: 500 },
     )
   }
+
+  const overLimit = await enforceDailyLimit(request, 'transcription')
+  if (overLimit) return overLimit
 
   const response = await fetch('https://api.deepgram.com/v1/auth/grant', {
     method: 'POST',
