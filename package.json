@@ -10,9 +10,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.143",
     "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.4",
+    "ai": "^7.1.10",
     "cn": "^0.5.2",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",

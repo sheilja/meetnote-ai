@@ -6,6 +6,7 @@ import { updateSpeakerName } from '../api/updateSpeakerName'
 import type { MeetingDetail as MeetingDetailData } from '../api/getMeeting'
 import { useRef, useState } from 'react'
 import { findActiveLineIndex } from '@/features/transcription/lib/findActiveLineIndex'
+import { MeetingNotes } from './MeetingNotes'
 
 interface MeetingDetailProps {
   meetingId: string
@@ -23,6 +24,8 @@ export function MeetingDetail({ meetingId, onBack }: MeetingDetailProps) {
 
   const [currentTime, setCurrentTime] = useState(0)
   const audioRef = useRef<HTMLAudioElement>(null)
+  // True while we jump to the end of the file to discover its length
+  const probingDurationRef = useRef(false)
   const activeLineIndex=meeting?findActiveLineIndex(meeting.segments,currentTime):-1
   const queryClient = useQueryClient()
 
@@ -102,15 +105,39 @@ export function MeetingDetail({ meetingId, onBack }: MeetingDetailProps) {
             {/* The private file, played through its temporary signed link */}
             <div className="mt-6">
               {meeting.audioUrl ? (
-                <><audio controls src={meeting.audioUrl} className="w-full" onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)} ref={audioRef}/>
-                 
-                  </>
+                <audio
+                  controls
+                  ref={audioRef}
+                  src={meeting.audioUrl}
+                  className="w-full"
+                  onLoadedMetadata={(e) => {
+                    const audio = e.currentTarget
+                    probingDurationRef.current = audio.duration === Infinity
+                    if (probingDurationRef.current) audio.currentTime = 1e101
+                  }}
+                  onTimeUpdate={(e) => {
+                    const audio = e.currentTarget
+                    if (probingDurationRef.current) {
+                      if (Number.isFinite(audio.duration)) {
+                        probingDurationRef.current = false
+                        audio.currentTime = 0
+                      }
+                      return 
+                    }
+                    setCurrentTime(audio.currentTime)
+                  }}
+                />
               ) : (
                 <p className="text-sm text-slate-500">
                   The audio for this meeting isn't available.
                 </p>
               )}
             </div>
+            <MeetingNotes
+              meetingId={meeting.id}
+              segments={meeting.segments}
+              speakerNames={meeting.speakerNames}
+            />
 
             {/* The SAME component as the live transcript, reused */}
             <LiveTranscript
